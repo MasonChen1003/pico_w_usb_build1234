@@ -1,0 +1,110 @@
+name: Build Pico W Firmware (Driver + 1 Font + No FS Mode)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    # 1. 安裝編譯工具
+    - name: Install Arm GNU Toolchain
+      uses: carlosperate/arm-none-eabi-gcc-action@v1
+      with:
+        release: '13.2.Rel1'
+
+    - name: Install CMake and Build Tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake build-essential
+
+    # 2. 下載 MicroPython 原始碼
+    - name: Checkout MicroPython
+      uses: actions/checkout@v4
+      with:
+        repository: micropython/micropython
+        path: micropython
+        submodules: false 
+
+    # 3. 下載 ST7789 驅動 (C 模組)
+    - name: Checkout ST7789 Driver
+      uses: actions/checkout@v4
+      with:
+        repository: russhughes/st7789_mpy
+        path: st7789_mpy
+ 
+    # 4. 準備字型檔與修改 Boot 邏輯
+    - name: Prepare Single Font & Boot
+      run: |
+        mkdir -p custom_lib
+        
+        # 下載字型
+        wget https://raw.githubusercontent.com/russhughes/st7789_mpy/master/fonts/bitmap/vga2_bold_16x32.py -O custom_lib/vga2_bold_16x32.py
+        
+        # 修改 _boot.py (亮燈邏輯)
+        cat <<EOF > micropython/ports/rp2/modules/_boot.py
+        import vfs
+        import machine
+        import rp2
+
+        try:
+            machine.Pin("LED", machine.Pin.OUT).value(1)
+        except:
+            try:
+                machine.Pin(25, machine.Pin.OUT).value(1)
+            except:
+                pass
+
+        bdev = rp2.Flash()
+        try:
+            fs = vfs.VfsLfs2(bdev, progsize=256)
+        except:
+            vfs.VfsLfs2.mkfs(bdev, progsize=256)
+            fs = vfs.VfsLfs2(bdev, progsize=256)
+        
+        vfs.mount(fs, "/")
+
+        del vfs, bdev, fs, machine, rp2
+        EOF
+
+        # 建立清單
+        echo 'include("$(PORT_DIR)/boards/RPI_PICO_W/manifest.py")' > my_manifest.py        
+        echo 'freeze("${{ github.workspace }}/custom_lib")' >> my_manifest.py
+        
+    # 5. 編譯 mpy-cross (編譯器)
+    - name: Build mpy-cross
+      run: |
+        cd micropython
+        git submodule update --init lib/pico-sdk lib/cyw43-driver lib/lwip lib/mbedtls lib/micropython-lib lib/tinyusb lib/btstack
+        make -C mpy-cross
+
+    # ✨ Hack 1: 破解 Pico W 藍牙特徵值數量限制
+    - name: 🛠️ Hack BLE ATT DB Limit
+      run: |
+        sed -i 's/MAX_ATT_DB_SIZE 512/MAX_ATT_DB_SIZE 1024/g' micropython/extmod/btstack/btstack_config_common.h
+        echo "✅ BLE Limit successfully increased to 1024 bytes"
+
+    # ✨ Hack 2: 關閉 USB 隨身碟模式 (拯救 Android Web Serial) ✨
+    - name: 🛠️ Hack USB MSC (Disable Flash Drive Mode)
+      run: |
+        # 將 MICROPY_HW_USB_MSC 的預設值從 1 (開啟) 改為 0 (關閉)
+        sed -i 's/#define MICROPY_HW_USB_MSC (1)/#define MICROPY_HW_USB_MSC (0)/g' micropython/ports/rp2/mpconfigport.h
+        echo "✅ USB Mass Storage successfully disabled! Board will act as pure CDC Serial."
+
+    # 6. 編譯韌體 (驅動 + 指定字型)
+    - name: Build Firmware
+      run: |
+        cd micropython/ports/rp2
+        make BOARD=RPI_PICO_W clean
+        
+        make BOARD=RPI_PICO_W \
+             USER_C_MODULES=${{ github.workspace }}/st7789_mpy/st7789/micropython.cmake \
+             FROZEN_MANIFEST=${{ github.workspace }}/my_manifest.py
+
+    # 7. 上傳結果
+    - name: Upload Firmware
+      uses: actions/upload-artifact@v4
+      with:
+        name: firmware-pico-w-pure-serial
+        path: micropython/ports/rp2/build-RPI_PICO_W/firmware.uf2
