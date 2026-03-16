@@ -85,19 +85,19 @@ jobs:
         sed -i 's/MAX_ATT_DB_SIZE 512/MAX_ATT_DB_SIZE 1024/g' micropython/extmod/btstack/btstack_config_common.h
         echo "✅ BLE Limit successfully increased to 1024 bytes"
 
-    # ✨ 終極 Hack：關閉隨身碟，並徹底竄改 USB 身分證 ✨
-    - name: 🛠️ Hack USB Identity & Disable MSC
+    # ✨ 終極 Hack：徹底竄改 USB 身分證 (對準 .h 設定檔) ✨
+    - name: 🛠️ Hack USB Identity
       run: |
-        # 1. 強制關閉隨身碟 (使用 .* 確保無視空格，絕對能匹配並取代)
-        sed -i 's/#define MICROPY_HW_USB_MSC.*/#define MICROPY_HW_USB_MSC (0)/g' micropython/ports/rp2/mpconfigport.h
+        # 1. 竄改 Product ID (把 0x0005 改成 0x000A)
+        sed -i 's/0x0005/0x000A/g' micropython/ports/rp2/mpconfigport.h
         
-        # 2. 竄改 Product ID (把原本的 0x0005 改成 0x000A)
-        find micropython/ports/rp2 -type f -name "*.c" -exec sed -i 's/0x0005/0x000A/g' {} +
+        # 2. 竄改顯示名稱 (把 Board in FS mode 改成 MyBlockly Pico)
+        sed -i 's/Board in FS mode/MyBlockly Pico/g' micropython/ports/rp2/mpconfigport.h
         
-        # 3. 竄改顯示名稱 (把 Board in FS mode 改成 MyBlockly Pico)
-        find micropython/ports/rp2 -type f -name "*.c" -exec sed -i 's/Board in FS mode/MyBlockly Pico/g' {} +
+        # 3. 順便連製造商也改掉 (把 MicroPython 改成 MyBlockly)
+        sed -i 's/"MicroPython"/"MyBlockly"/g' micropython/ports/rp2/mpconfigport.h
         
-        echo "✅ Identity Forged! USB MSC Disabled and Name Changed."
+        echo "✅ Identity Forged! Targeted mpconfigport.h successfully."
 
     # 6. 編譯韌體 (驅動 + 指定字型)
     - name: Build Firmware
