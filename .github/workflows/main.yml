@@ -90,13 +90,7 @@ jobs:
       run: |
         # 1. 竄改 Product ID (把 0x0005 改成 0x000A)
         sed -i 's/0x0005/0x000A/g' micropython/ports/rp2/mpconfigport.h
-        
-        # 2. 竄改顯示名稱 (把 Board in FS mode 改成 MyBlockly Pico)
-        sed -i 's/Board in FS mode/MyBlockly Pico/g' micropython/ports/rp2/mpconfigport.h
-        
-        # 3. 順便連製造商也改掉 (把 MicroPython 改成 MyBlockly)
-        sed -i 's/"MicroPython"/"MyBlockly"/g' micropython/ports/rp2/mpconfigport.h
-        
+       
         echo "✅ Identity Forged! Targeted mpconfigport.h successfully."
 
     # 6. 編譯韌體 (驅動 + 指定字型)
